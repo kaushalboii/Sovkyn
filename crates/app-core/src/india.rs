@@ -1,9 +1,20 @@
-use chrono::{Datelike, Duration, FixedOffset, NaiveDate, Utc};
+use chrono::{Datelike, Duration, FixedOffset, NaiveDate, Timelike, Utc};
 
 use crate::models::{CoreError, Recurrence};
 
 /// Fixed IST offset (`UTC+05:30`) so "Today" resets at midnight in India.
 pub const IST_OFFSET_SECONDS: i32 = 5 * 3600 + 30 * 60;
+
+/// Returns a time-aware IST greeting ("Good morning", "Good afternoon", "Good evening").
+pub fn ist_greeting() -> &'static str {
+    let ist = FixedOffset::east_opt(IST_OFFSET_SECONDS).expect("valid IST offset");
+    let hour = Utc::now().with_timezone(&ist).hour();
+    match hour {
+        4..=11 => "Good morning",
+        12..=16 => "Good afternoon",
+        _ => "Good evening",
+    }
+}
 
 /// Returns the current date string (`YYYY-MM-DD`) in Indian Standard Time (`UTC+05:30`).
 pub fn today_ist_date() -> String {

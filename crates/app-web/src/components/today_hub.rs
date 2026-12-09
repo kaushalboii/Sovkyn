@@ -1,10 +1,13 @@
 use app_core::{
-    compute_today_summary, format_inr_paise, is_overdue, parse_amount_to_paise,
-    sort_todos_for_display, today_ist_date, DailyLog, Expense, PaymentMethod, TransactionKind,
+    compute_recent_daily_spend, compute_today_summary, format_inr_paise, is_overdue, ist_greeting,
+    parse_amount_to_paise, sort_todos_for_display, today_ist_date, DailyLog, Expense,
+    PaymentMethod, TransactionKind,
 };
 use leptos::prelude::*;
 
 use crate::app::{ActiveTab, SovkynState};
+use crate::components::ui::{BudgetRing, SpendingSparkChart};
+use crate::storage;
 
 #[component]
 pub fn TodayHubView(state: SovkynState) -> impl IntoView {
@@ -54,16 +57,32 @@ pub fn TodayHubView(state: SovkynState) -> impl IntoView {
 
     view! {
         <div>
-            <div class="page-header">
+            <div class="hero-banner">
                 <div>
                     <h1 class="page-title">
-                        {move || format!("Today Hub · {}", state.vault.get().settings.display_name)}
+                        {move || format!("{}, {}", ist_greeting(), state.vault.get().settings.display_name)}
                     </h1>
                     <p class="page-sub">
-                        {move || format!("IST Date: {} · Your daily command center", today_ist_date())}
+                        {move || format!("IST {} · Personal expense, action & daily life vault", today_ist_date())}
                     </p>
                 </div>
                 <div class="btn-row">
+                    {move || {
+                        let empty_vault = state.vault.with(|v| v.expenses.is_empty() && v.todos.is_empty());
+                        empty_vault.then(|| {
+                            view! {
+                                <button
+                                    class="btn btn-sm"
+                                    on:click=move |_| {
+                                        state.replace_vault(storage::sample_demo_vault());
+                                        state.notify("Loaded sample data so you can explore charts!", false);
+                                    }
+                                >
+                                    "Load Demo Data"
+                                </button>
+                            }
+                        })
+                    }}
                     <button
                         class="btn btn-sm"
                         on:click=move |_| state.active_tab.set(ActiveTab::Expenses)
@@ -71,7 +90,7 @@ pub fn TodayHubView(state: SovkynState) -> impl IntoView {
                         "Full Ledger"
                     </button>
                     <button
-                        class="btn btn-sm"
+                        class="btn btn-primary btn-sm"
                         on:click=move |_| state.active_tab.set(ActiveTab::DailyLife)
                     >
                         "Daily Journal"
@@ -86,144 +105,172 @@ pub fn TodayHubView(state: SovkynState) -> impl IntoView {
                 let summary = compute_today_summary(&vault, &today);
 
                 let daily_pct = if summary.daily_budget_paise > 0 {
-                    ((summary.today_expense_paise * 100) / summary.daily_budget_paise).clamp(0, 100)
+                    (summary.today_expense_paise * 100) / summary.daily_budget_paise
                 } else {
                     0
                 };
                 let month_pct = if summary.monthly_budget_paise > 0 {
-                    ((summary.month_expense_paise * 100) / summary.monthly_budget_paise).clamp(0, 100)
+                    (summary.month_expense_paise * 100) / summary.monthly_budget_paise
                 } else {
                     0
                 };
-                let daily_bar_cls = budget_bar_class(summary.today_expense_paise, summary.daily_budget_paise);
-                let month_bar_cls = budget_bar_class(summary.month_expense_paise, summary.monthly_budget_paise);
+                let routine_pct = if summary.routine_total_count > 0 {
+                    ((summary.routine_done_count * 100) / summary.routine_total_count) as i64
+                } else {
+                    0
+                };
 
                 view! {
                     <div class="grid-cards">
                         <div class="card">
-                            <div class="metric-label">"Spent Today"</div>
-                            <div class="metric-value">
-                                {format_inr_paise(summary.today_expense_paise, &sym)}
-                            </div>
-                            <div class="metric-sub">
-                                {format!(
-                                    "Daily target: {}",
-                                    format_inr_paise(summary.daily_budget_paise, &sym)
-                                )}
-                            </div>
-                            <div class="progress-track">
-                                <div class=daily_bar_cls style=format!("width: {daily_pct}%")></div>
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="metric-label">"This Month Spend"</div>
-                            <div class="metric-value">
-                                {format_inr_paise(summary.month_expense_paise, &sym)}
-                            </div>
-                            <div class="metric-sub">
-                                {format!(
-                                    "Budget: {} · Income: {}",
-                                    format_inr_paise(summary.monthly_budget_paise, &sym),
-                                    format_inr_paise(summary.month_income_paise, &sym)
-                                )}
-                            </div>
-                            <div class="progress-track">
-                                <div class=month_bar_cls style=format!("width: {month_pct}%")></div>
+                            <div class="stat-card-row">
+                                <div>
+                                    <div class="metric-label">"Spent Today"</div>
+                                    <div class="metric-value">
+                                        {format_inr_paise(summary.today_expense_paise, &sym)}
+                                    </div>
+                                    <div class="metric-sub">
+                                        {format!("Target {}", format_inr_paise(summary.daily_budget_paise, &sym))}
+                                    </div>
+                                </div>
+                                <BudgetRing percent=daily_pct danger_over=true />
                             </div>
                         </div>
 
                         <div class="card">
-                            <div class="metric-label">"Pending Tasks"</div>
+                            <div class="stat-card-row">
+                                <div>
+                                    <div class="metric-label">"Monthly Spend"</div>
+                                    <div class="metric-value">
+                                        {format_inr_paise(summary.month_expense_paise, &sym)}
+                                    </div>
+                                    <div class="metric-sub">
+                                        {format!(
+                                            "Income {}",
+                                            format_inr_paise(summary.month_income_paise, &sym)
+                                        )}
+                                    </div>
+                                </div>
+                                <BudgetRing percent=month_pct danger_over=true />
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="stat-card-row">
+                                <div>
+                                    <div class="metric-label">"Daily Routine"</div>
+                                    <div class="metric-value">
+                                        {format!("{}/{}", summary.routine_done_count, summary.routine_total_count)}
+                                    </div>
+                                    <div class="metric-sub">
+                                        {format!("{} day active streak", summary.routine_streak_days)}
+                                    </div>
+                                </div>
+                                <BudgetRing percent=routine_pct danger_over=false />
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="metric-label">"Action Queue"</div>
                             <div class="metric-value">{summary.pending_todos_count}</div>
-                            <div class="metric-sub">
-                                {format!(
-                                    "{} overdue · {} due today",
-                                    summary.overdue_todos_count, summary.due_today_count
-                                )}
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="metric-label">"Daily Routine"</div>
-                            <div class="metric-value">
-                                {format!("{}/{}", summary.routine_done_count, summary.routine_total_count)}
-                            </div>
-                            <div class="metric-sub">
-                                {format!("Active streak: {} day(s)", summary.routine_streak_days)}
+                            <div class="btn-row" style="margin-top: 6px;">
+                                {(summary.overdue_todos_count > 0).then(|| view! {
+                                    <span class="badge danger">{format!("{} overdue", summary.overdue_todos_count)}</span>
+                                })}
+                                <span class="badge info">{format!("{} due today", summary.due_today_count)}</span>
                             </div>
                         </div>
                     </div>
                 }
             }}
 
-            <div class="card" style="margin-bottom: 16px;">
-                <h2 class="card-title">"5-Second Quick Expense"</h2>
-                <form class="form-grid" on:submit=on_quick_add>
-                    <div class="field">
-                        <label>"What did you spend on?"</label>
-                        <input
-                            type="text"
-                            placeholder="e.g., Tea, Metro, Groceries"
-                            prop:value=move || quick_title.get()
-                            on:input=move |ev| quick_title.set(event_target_value(&ev))
-                        />
-                    </div>
-                    <div class="field">
-                        <label>"Amount (₹)"</label>
-                        <input
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            placeholder="120"
-                            prop:value=move || quick_amount.get()
-                            on:input=move |ev| quick_amount.set(event_target_value(&ev))
-                        />
-                    </div>
-                    <div class="field">
-                        <label>"Category"</label>
-                        <select
-                            prop:value=move || quick_category.get()
-                            on:change=move |ev| quick_category.set(event_target_value(&ev))
-                        >
-                            {move || {
-                                state
-                                    .vault
-                                    .get()
-                                    .settings
-                                    .expense_categories
+            <div class="grid-2" style="margin-bottom: 16px;">
+                <div class="card">
+                    <h2 class="card-title">
+                        <span>"5-Second Quick Spend"</span>
+                        <span class="badge accent">"IST Today"</span>
+                    </h2>
+                    <form class="form-grid" on:submit=on_quick_add>
+                        <div class="field">
+                            <label>"Item"</label>
+                            <input
+                                type="text"
+                                placeholder="Coffee, Auto, Groceries"
+                                prop:value=move || quick_title.get()
+                                on:input=move |ev| quick_title.set(event_target_value(&ev))
+                            />
+                        </div>
+                        <div class="field">
+                            <label>"Amount (₹)"</label>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                placeholder="120"
+                                prop:value=move || quick_amount.get()
+                                on:input=move |ev| quick_amount.set(event_target_value(&ev))
+                            />
+                        </div>
+                        <div class="field">
+                            <label>"Category"</label>
+                            <select
+                                prop:value=move || quick_category.get()
+                                on:change=move |ev| quick_category.set(event_target_value(&ev))
+                            >
+                                {move || {
+                                    state
+                                        .vault
+                                        .get()
+                                        .settings
+                                        .expense_categories
+                                        .into_iter()
+                                        .map(|c| {
+                                            let val = c.clone();
+                                            view! { <option value=val>{c}</option> }
+                                        })
+                                        .collect_view()
+                                }}
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>"Payment"</label>
+                            <select
+                                prop:value=move || quick_payment.get().as_str().to_string()
+                                on:change=move |ev| {
+                                    quick_payment
+                                        .set(PaymentMethod::from_str_lossy(&event_target_value(&ev)));
+                                }
+                            >
+                                {PaymentMethod::ALL
                                     .into_iter()
-                                    .map(|c| {
-                                        let val = c.clone();
-                                        view! { <option value=val>{c}</option> }
-                                    })
-                                    .collect_view()
-                            }}
-                        </select>
-                    </div>
-                    <div class="field">
-                        <label>"Payment"</label>
-                        <select
-                            prop:value=move || quick_payment.get().as_str().to_string()
-                            on:change=move |ev| {
-                                quick_payment
-                                    .set(PaymentMethod::from_str_lossy(&event_target_value(&ev)));
-                            }
-                        >
-                            {PaymentMethod::ALL
-                                .into_iter()
-                                .map(|m| {
-                                    view! {
-                                        <option value=m.as_str()>{m.label()}</option>
-                                    }
-                                })
-                                .collect_view()}
-                        </select>
-                    </div>
-                    <div class="field" style="justify-content: flex-end;">
-                        <button type="submit" class="btn btn-primary">"+ Log Spend"</button>
-                    </div>
-                </form>
+                                    .map(|m| view! { <option value=m.as_str()>{m.label()}</option> })
+                                    .collect_view()}
+                            </select>
+                        </div>
+                        <div class="field" style="justify-content: flex-end;">
+                            <button type="submit" class="btn btn-primary">"+ Log Spend"</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <h2 class="card-title">
+                        <span>"7-Day Spending Pulse"</span>
+                        <span class="badge info">"Last 7 Days"</span>
+                    </h2>
+                    {move || {
+                        let vault = state.vault.get();
+                        let today = today_ist_date();
+                        let points = compute_recent_daily_spend(&vault.expenses, &today, 7);
+                        view! {
+                            <SpendingSparkChart
+                                points=points
+                                today_date=today
+                                currency=vault.settings.currency_symbol
+                            />
+                        }
+                    }}
+                </div>
             </div>
 
             <div class="grid-2">
@@ -234,7 +281,7 @@ pub fn TodayHubView(state: SovkynState) -> impl IntoView {
                             class="btn btn-sm"
                             on:click=move |_| state.active_tab.set(ActiveTab::DailyLife)
                         >
-                            "Edit"
+                            "Journal"
                         </button>
                     </h2>
                     {move || {
@@ -373,19 +420,5 @@ pub fn TodayHubView(state: SovkynState) -> impl IntoView {
                 </div>
             </div>
         </div>
-    }
-}
-
-fn budget_bar_class(spent: i64, limit: i64) -> &'static str {
-    if limit <= 0 {
-        return "progress-fill";
-    }
-    let ratio = (spent * 100) / limit;
-    if ratio >= 100 {
-        "progress-fill over"
-    } else if ratio >= 80 {
-        "progress-fill warn"
-    } else {
-        "progress-fill"
     }
 }

@@ -3,6 +3,7 @@ mod expenses;
 mod settings;
 mod today_hub;
 mod todos;
+pub mod ui;
 
 pub use daily_life::DailyLifeView;
 pub use expenses::ExpensesView;

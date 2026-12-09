@@ -5,10 +5,20 @@ use app_core::{
 use leptos::prelude::*;
 
 use crate::app::SovkynState;
+use crate::components::ui::CategoryDonut;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KindFilter {
+    All,
+    Expense,
+    Income,
+}
 
 #[component]
 pub fn ExpensesView(state: SovkynState) -> impl IntoView {
     let today = today_ist_date();
+    let editing_id = RwSignal::new(Option::<String>::None);
+    let editing_created = RwSignal::new(String::new());
     let title = RwSignal::new(String::new());
     let amount = RwSignal::new(String::new());
     let kind = RwSignal::new(TransactionKind::Expense);
@@ -28,8 +38,18 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
 
     let filter_month = RwSignal::new(month_prefix(&today).to_string());
     let filter_category = RwSignal::new("ALL".to_string());
+    let filter_kind = RwSignal::new(KindFilter::All);
     let search_query = RwSignal::new(String::new());
     let confirm_delete_id = RwSignal::new(Option::<String>::None);
+
+    let reset_form = move || {
+        editing_id.set(None);
+        editing_created.set(String::new());
+        title.set(String::new());
+        amount.set(String::new());
+        note.set(String::new());
+        date.set(today_ist_date());
+    };
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -41,7 +61,7 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
             }
         };
         let exp = Expense {
-            id: String::new(),
+            id: editing_id.get().unwrap_or_default(),
             title: title.get().trim().to_string(),
             amount_paise,
             kind: kind.get(),
@@ -49,15 +69,11 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
             payment_method: payment.get(),
             date: date.get(),
             note: note.get().trim().to_string(),
-            created_at: String::new(),
+            created_at: editing_created.get(),
             updated_at: String::new(),
         };
         match state.add_expense(exp) {
-            Ok(()) => {
-                title.set(String::new());
-                amount.set(String::new());
-                note.set(String::new());
-            }
+            Ok(()) => reset_form(),
             Err(e) => state.notify(e.to_string(), true),
         }
     };
@@ -67,12 +83,19 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
             <div class="page-header">
                 <div>
                     <h1 class="page-title">"Expenses & Income"</h1>
-                    <p class="page-sub">"Exact paise accounting · India-first UPI, Cash & Card tracking"</p>
+                    <p class="page-sub">"Exact paise accounting · India-first UPI, Cash & Card ledger"</p>
                 </div>
             </div>
 
             <div class="card" style="margin-bottom: 16px;">
-                <h2 class="card-title">"Add Entry"</h2>
+                <h2 class="card-title">
+                    <span>
+                        {move || if editing_id.get().is_some() { "Edit Entry" } else { "Add Entry" }}
+                    </span>
+                    <Show when=move || editing_id.get().is_some()>
+                        <button class="btn btn-sm" on:click=move |_| reset_form()>"Cancel Edit"</button>
+                    </Show>
+                </h2>
                 <form on:submit=on_submit>
                     <div class="form-grid">
                         <div class="field">
@@ -161,7 +184,9 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
                         />
                     </div>
                     <div class="btn-row" style="margin-top: 14px;">
-                        <button type="submit" class="btn btn-primary">"Save Entry"</button>
+                        <button type="submit" class="btn btn-primary">
+                            {move || if editing_id.get().is_some() { "Update Entry" } else { "Save Entry" }}
+                        </button>
                     </div>
                 </form>
             </div>
@@ -169,6 +194,26 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
             <div class="grid-2" style="margin-bottom: 16px;">
                 <div class="card">
                     <h2 class="card-title">"Filter Ledger"</h2>
+                    <div class="pill-group" style="margin-bottom: 12px;">
+                        <button
+                            class=move || if filter_kind.get() == KindFilter::All { "pill active" } else { "pill" }
+                            on:click=move |_| filter_kind.set(KindFilter::All)
+                        >
+                            "All"
+                        </button>
+                        <button
+                            class=move || if filter_kind.get() == KindFilter::Expense { "pill active" } else { "pill" }
+                            on:click=move |_| filter_kind.set(KindFilter::Expense)
+                        >
+                            "Expenses"
+                        </button>
+                        <button
+                            class=move || if filter_kind.get() == KindFilter::Income { "pill active" } else { "pill" }
+                            on:click=move |_| filter_kind.set(KindFilter::Income)
+                        >
+                            "Income"
+                        </button>
+                    </div>
                     <div class="form-grid">
                         <div class="field">
                             <label>"Month (YYYY-MM)"</label>
@@ -215,7 +260,7 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
 
                 <div class="card">
                     <h2 class="card-title">
-                        {move || format!("Category Breakdown ({})", filter_month.get())}
+                        {move || format!("Spending Mix ({})", filter_month.get())}
                     </h2>
                     {move || {
                         let vault = state.vault.get();
@@ -227,31 +272,7 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
                             }
                                 .into_any()
                         } else {
-                            view! {
-                                <div class="list">
-                                    {rows
-                                        .into_iter()
-                                        .map(|row| {
-                                            let pct = (row.percent_x10 / 10).clamp(0, 100);
-                                            let pct_label = format!("{}.{}%", row.percent_x10 / 10, row.percent_x10 % 10);
-                                            view! {
-                                                <div>
-                                                    <div class="list-meta" style="justify-content: space-between; color: var(--text);">
-                                                        <span>{row.category}</span>
-                                                        <span>
-                                                            {format!("{} ({pct_label})", format_inr_paise(row.amount_paise, &sym))}
-                                                        </span>
-                                                    </div>
-                                                    <div class="progress-track">
-                                                        <div class="progress-fill" style=format!("width: {pct}%")></div>
-                                                    </div>
-                                                </div>
-                                            }
-                                        })
-                                        .collect_view()}
-                                </div>
-                            }
-                                .into_any()
+                            view! { <CategoryDonut rows=rows currency=sym /> }.into_any()
                         }
                     }}
                 </div>
@@ -264,6 +285,7 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
                     let sym = vault.settings.currency_symbol.clone();
                     let m_filter = filter_month.get().trim().to_string();
                     let c_filter = filter_category.get();
+                    let k_filter = filter_kind.get();
                     let q = search_query.get().trim().to_ascii_lowercase();
 
                     let mut items: Vec<_> = vault
@@ -272,6 +294,11 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
                         .filter(|e| {
                             (m_filter.is_empty() || e.date.starts_with(&m_filter))
                                 && (c_filter == "ALL" || e.category == c_filter)
+                                && match k_filter {
+                                    KindFilter::All => true,
+                                    KindFilter::Expense => e.kind == TransactionKind::Expense,
+                                    KindFilter::Income => e.kind == TransactionKind::Income,
+                                }
                                 && (q.is_empty()
                                     || e.title.to_ascii_lowercase().contains(&q)
                                     || e.note.to_ascii_lowercase().contains(&q))
@@ -293,6 +320,7 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
                                         let id = exp.id.clone();
                                         let id_confirm = exp.id.clone();
                                         let id_cancel = exp.id.clone();
+                                        let exp_edit = exp.clone();
                                         let is_income = exp.kind == TransactionKind::Income;
                                         let amt_cls = if is_income { "amount-pos" } else { "amount-neg" };
                                         let prefix = if is_income { "+" } else { "-" };
@@ -313,6 +341,22 @@ pub fn ExpensesView(state: SovkynState) -> impl IntoView {
                                                 </div>
                                                 <div class="btn-row">
                                                     <span class=amt_cls>{amt_text}</span>
+                                                    <button
+                                                        class="btn btn-sm"
+                                                        on:click=move |_| {
+                                                            editing_id.set(Some(exp_edit.id.clone()));
+                                                            editing_created.set(exp_edit.created_at.clone());
+                                                            title.set(exp_edit.title.clone());
+                                                            amount.set(format!("{:.2}", exp_edit.amount_paise as f64 / 100.0));
+                                                            kind.set(exp_edit.kind);
+                                                            category.set(exp_edit.category.clone());
+                                                            payment.set(exp_edit.payment_method);
+                                                            date.set(exp_edit.date.clone());
+                                                            note.set(exp_edit.note.clone());
+                                                        }
+                                                    >
+                                                        "Edit"
+                                                    </button>
                                                     {move || {
                                                         if confirm_delete_id.get().as_deref() == Some(&id) {
                                                             let del_id = id_confirm.clone();

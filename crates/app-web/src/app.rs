@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use uuid::Uuid;
 
+use crate::components::ui::nav_icon;
 use crate::components::{DailyLifeView, ExpensesView, SettingsView, TodayHubView, TodosView};
 use crate::storage;
 
@@ -27,6 +28,7 @@ pub struct SovkynState {
     pub syncing: RwSignal<bool>,
     pub toast: RwSignal<Option<(String, bool)>>,
     pub active_tab: RwSignal<ActiveTab>,
+    pub theme: RwSignal<String>,
 }
 
 impl SovkynState {
@@ -38,7 +40,18 @@ impl SovkynState {
             syncing: RwSignal::new(false),
             toast: RwSignal::new(None),
             active_tab: RwSignal::new(ActiveTab::Today),
+            theme: RwSignal::new(storage::load_theme()),
         }
+    }
+
+    pub fn toggle_theme(&self) {
+        let next = if self.theme.get_untracked() == "light" {
+            "dark".to_string()
+        } else {
+            "light".to_string()
+        };
+        storage::apply_theme(&next);
+        self.theme.set(next);
     }
 
     pub fn notify(&self, message: impl Into<String>, is_error: bool) {
@@ -247,97 +260,140 @@ pub fn App() -> impl IntoView {
     let active_tab = state.active_tab;
 
     let nav_items = [
-        (ActiveTab::Today, "Today Hub", "Today"),
-        (ActiveTab::Expenses, "Expenses", "Spend"),
-        (ActiveTab::Todos, "To-Dos", "Tasks"),
-        (ActiveTab::DailyLife, "Daily Life", "Life"),
-        (ActiveTab::Settings, "Vault & Cloud", "Vault"),
+        (ActiveTab::Today, "Today Hub", "Today", "hub"),
+        (ActiveTab::Expenses, "Expenses", "Spend", "wallet"),
+        (ActiveTab::Todos, "To-Dos", "Tasks", "tasks"),
+        (ActiveTab::DailyLife, "Daily Life", "Life", "life"),
+        (ActiveTab::Settings, "Vault & Cloud", "Vault", "vault"),
     ];
 
     view! {
-        <div class="app-shell">
-            <aside class="sidebar">
+        <div>
+            <header class="mobile-topbar">
                 <div class="brand">
-                    <div class="brand-mark">"S"</div>
+                    <div class="brand-mark" style="width: 32px; height: 32px; font-size: 0.95rem;">"S"</div>
                     <div>
-                        <div class="brand-title">"Sovkyn"</div>
-                        <div class="brand-sub">"Personal Rust Vault"</div>
+                        <div class="brand-title" style="font-size: 1rem;">"Sovkyn"</div>
                     </div>
                 </div>
+                <div class="btn-row">
+                    <span class="badge accent">
+                        {move || if state.session.get().is_some() { "Cloud" } else { "Local" }}
+                    </span>
+                    <button
+                        class="icon-btn"
+                        title="Toggle Light / Dark theme"
+                        on:click=move |_| state.toggle_theme()
+                    >
+                        {nav_icon("sun")}
+                    </button>
+                </div>
+            </header>
 
-                <nav class="nav-list">
-                    {nav_items
-                        .into_iter()
-                        .map(|(tab, label, _)| {
-                            view! {
-                                <button
-                                    class=move || {
-                                        if active_tab.get() == tab {
-                                            "nav-btn active"
-                                        } else {
-                                            "nav-btn"
+            <div class="app-shell">
+                <aside class="sidebar">
+                    <div class="brand-row">
+                        <div class="brand">
+                            <div class="brand-mark">"S"</div>
+                            <div>
+                                <div class="brand-title">"Sovkyn"</div>
+                                <div class="brand-sub">"Personal Rust Vault"</div>
+                            </div>
+                        </div>
+                        <button
+                            class="icon-btn"
+                            title="Toggle Light / Dark theme"
+                            on:click=move |_| state.toggle_theme()
+                        >
+                            {nav_icon("sun")}
+                        </button>
+                    </div>
+
+                    <nav class="nav-list">
+                        {nav_items
+                            .into_iter()
+                            .map(|(tab, label, _, icon_name)| {
+                                view! {
+                                    <button
+                                        class=move || {
+                                            if active_tab.get() == tab {
+                                                "nav-btn active"
+                                            } else {
+                                                "nav-btn"
+                                            }
                                         }
-                                    }
-                                    on:click=move |_| active_tab.set(tab)
-                                >
-                                    <span>{label}</span>
-                                </button>
-                            }
-                        })
-                        .collect_view()}
-                </nav>
-
-                <div class="vault-pill">
-                    <div class="vault-status">
-                        <span class=move || {
-                            if state.session.get().is_some() {
-                                "dot online"
-                            } else {
-                                "dot"
-                            }
-                        }></span>
-                        <span>
-                            {move || {
-                                if state.session.get().is_some() {
-                                    "Firebase Synced"
-                                } else {
-                                    "Local Vault Mode"
+                                        on:click=move |_| active_tab.set(tab)
+                                    >
+                                        <span class="nav-btn-left">
+                                            {nav_icon(icon_name)}
+                                            <span>{label}</span>
+                                        </span>
+                                        {(tab == ActiveTab::Todos).then(|| {
+                                            view! {
+                                                <span class="nav-pill-count">
+                                                    {move || state.vault.get().todos.iter().filter(|t| !t.completed).count()}
+                                                </span>
+                                            }
+                                        })}
+                                    </button>
                                 }
-                            }}
-                        </span>
-                    </div>
-                    <div class="brand-sub">
-                        {move || {
-                            state
-                                .session
-                                .get()
-                                .map(|s| s.email)
-                                .unwrap_or_else(|| "Offline-ready · IST UTC+05:30".into())
-                        }}
-                    </div>
-                </div>
-            </aside>
+                            })
+                            .collect_view()}
+                    </nav>
 
-            <main class="main-area">
-                {move || match active_tab.get() {
-                    ActiveTab::Today => view! { <TodayHubView state=state /> }.into_any(),
-                    ActiveTab::Expenses => view! { <ExpensesView state=state /> }.into_any(),
-                    ActiveTab::Todos => view! { <TodosView state=state /> }.into_any(),
-                    ActiveTab::DailyLife => view! { <DailyLifeView state=state /> }.into_any(),
-                    ActiveTab::Settings => view! { <SettingsView state=state /> }.into_any(),
-                }}
-            </main>
+                    <div class="vault-pill">
+                        <div class="vault-status">
+                            <span class=move || {
+                                if state.session.get().is_some() {
+                                    "dot online"
+                                } else {
+                                    "dot"
+                                }
+                            }></span>
+                            <span>
+                                {move || {
+                                    if state.session.get().is_some() {
+                                        "Firebase Synced"
+                                    } else {
+                                        "Local Vault Mode"
+                                    }
+                                }}
+                            </span>
+                        </div>
+                        <div class="brand-sub">
+                            {move || {
+                                state
+                                    .session
+                                    .get()
+                                    .map(|s| s.email)
+                                    .unwrap_or_else(|| "Offline-ready · IST UTC+05:30".into())
+                            }}
+                        </div>
+                    </div>
+                </aside>
+
+                <main class="main-area">
+                    {move || match active_tab.get() {
+                        ActiveTab::Today => view! { <TodayHubView state=state /> }.into_any(),
+                        ActiveTab::Expenses => view! { <ExpensesView state=state /> }.into_any(),
+                        ActiveTab::Todos => view! { <TodosView state=state /> }.into_any(),
+                        ActiveTab::DailyLife => view! { <DailyLifeView state=state /> }.into_any(),
+                        ActiveTab::Settings => view! { <SettingsView state=state /> }.into_any(),
+                    }}
+                </main>
+            </div>
 
             <nav class="mobile-nav">
                 {nav_items
                     .into_iter()
-                    .map(|(tab, _, short)| {
+                    .map(|(tab, _, short, icon_name)| {
                         view! {
                             <button
                                 class=move || if active_tab.get() == tab { "active" } else { "" }
                                 on:click=move |_| active_tab.set(tab)
                             >
-                                {short}
+                                {nav_icon(icon_name)}
+                                <span>{short}</span>
                             </button>
                         }
                     })

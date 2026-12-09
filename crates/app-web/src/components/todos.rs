@@ -13,6 +13,9 @@ enum TodoFilter {
 #[component]
 pub fn TodosView(state: SovkynState) -> impl IntoView {
     let today = today_ist_date();
+    let editing_id = RwSignal::new(Option::<String>::None);
+    let editing_created = RwSignal::new(String::new());
+    let editing_completed = RwSignal::new(false);
     let title = RwSignal::new(String::new());
     let priority = RwSignal::new(Priority::Medium);
     let due_date = RwSignal::new(today.clone());
@@ -22,26 +25,32 @@ pub fn TodosView(state: SovkynState) -> impl IntoView {
     let filter = RwSignal::new(TodoFilter::Pending);
     let confirm_delete_id = RwSignal::new(Option::<String>::None);
 
+    let reset_form = move || {
+        editing_id.set(None);
+        editing_created.set(String::new());
+        editing_completed.set(false);
+        title.set(String::new());
+        notes.set(String::new());
+        due_date.set(today_ist_date());
+    };
+
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let due = due_date.get().trim().to_string();
         let todo = TodoItem {
-            id: String::new(),
+            id: editing_id.get().unwrap_or_default(),
             title: title.get().trim().to_string(),
             priority: priority.get(),
             due_date: if due.is_empty() { None } else { Some(due) },
-            completed: false,
+            completed: editing_completed.get(),
             recurrence: recurrence.get(),
             category: category.get().trim().to_string(),
             notes: notes.get().trim().to_string(),
-            created_at: String::new(),
+            created_at: editing_created.get(),
             updated_at: String::new(),
         };
         match state.add_todo(todo) {
-            Ok(()) => {
-                title.set(String::new());
-                notes.set(String::new());
-            }
+            Ok(()) => reset_form(),
             Err(e) => state.notify(e.to_string(), true),
         }
     };
@@ -56,7 +65,14 @@ pub fn TodosView(state: SovkynState) -> impl IntoView {
             </div>
 
             <div class="card" style="margin-bottom: 16px;">
-                <h2 class="card-title">"Add Action Item"</h2>
+                <h2 class="card-title">
+                    <span>
+                        {move || if editing_id.get().is_some() { "Edit Action Item" } else { "Add Action Item" }}
+                    </span>
+                    <Show when=move || editing_id.get().is_some()>
+                        <button class="btn btn-sm" on:click=move |_| reset_form()>"Cancel Edit"</button>
+                    </Show>
+                </h2>
                 <form on:submit=on_submit>
                     <div class="form-grid">
                         <div class="field">
@@ -125,7 +141,9 @@ pub fn TodosView(state: SovkynState) -> impl IntoView {
                         />
                     </div>
                     <div class="btn-row" style="margin-top: 14px;">
-                        <button type="submit" class="btn btn-primary">"+ Add To-Do"</button>
+                        <button type="submit" class="btn btn-primary">
+                            {move || if editing_id.get().is_some() { "Update To-Do" } else { "+ Add To-Do" }}
+                        </button>
                     </div>
                 </form>
             </div>
@@ -133,24 +151,24 @@ pub fn TodosView(state: SovkynState) -> impl IntoView {
             <div class="card">
                 <div class="card-title">
                     <span>"Your Tasks"</span>
-                    <div class="btn-row">
+                    <div class="pill-group">
                         <button
-                            class=move || if filter.get() == TodoFilter::Pending { "btn btn-primary btn-sm" } else { "btn btn-sm" }
+                            class=move || if filter.get() == TodoFilter::Pending { "pill active" } else { "pill" }
                             on:click=move |_| filter.set(TodoFilter::Pending)
                         >
-                            "Pending"
+                            {move || format!("Pending ({})", state.vault.get().todos.iter().filter(|t| !t.completed).count())}
                         </button>
                         <button
-                            class=move || if filter.get() == TodoFilter::Completed { "btn btn-primary btn-sm" } else { "btn btn-sm" }
+                            class=move || if filter.get() == TodoFilter::Completed { "pill active" } else { "pill" }
                             on:click=move |_| filter.set(TodoFilter::Completed)
                         >
-                            "Completed"
+                            {move || format!("Completed ({})", state.vault.get().todos.iter().filter(|t| t.completed).count())}
                         </button>
                         <button
-                            class=move || if filter.get() == TodoFilter::All { "btn btn-primary btn-sm" } else { "btn btn-sm" }
+                            class=move || if filter.get() == TodoFilter::All { "pill active" } else { "pill" }
                             on:click=move |_| filter.set(TodoFilter::All)
                         >
-                            "All"
+                            {move || format!("All ({})", state.vault.get().todos.len())}
                         </button>
                     </div>
                 </div>
@@ -182,6 +200,7 @@ pub fn TodosView(state: SovkynState) -> impl IntoView {
                                         let id_toggle = todo.id.clone();
                                         let id_confirm = todo.id.clone();
                                         let id_ask = todo.id.clone();
+                                        let todo_edit = todo.clone();
                                         let overdue = is_overdue(&todo, &today);
                                         let prio_cls = match todo.priority {
                                             Priority::High => "badge warn",
@@ -213,6 +232,22 @@ pub fn TodosView(state: SovkynState) -> impl IntoView {
                                                     </div>
                                                 </label>
                                                 <div class="btn-row">
+                                                    <button
+                                                        class="btn btn-sm"
+                                                        on:click=move |_| {
+                                                            editing_id.set(Some(todo_edit.id.clone()));
+                                                            editing_created.set(todo_edit.created_at.clone());
+                                                            editing_completed.set(todo_edit.completed);
+                                                            title.set(todo_edit.title.clone());
+                                                            priority.set(todo_edit.priority);
+                                                            due_date.set(todo_edit.due_date.clone().unwrap_or_default());
+                                                            recurrence.set(todo_edit.recurrence);
+                                                            category.set(todo_edit.category.clone());
+                                                            notes.set(todo_edit.notes.clone());
+                                                        }
+                                                    >
+                                                        "Edit"
+                                                    </button>
                                                     {move || {
                                                         if confirm_delete_id.get().as_deref() == Some(&id) {
                                                             let del_id = id_confirm.clone();

@@ -173,6 +173,76 @@ pub fn compute_routine_streak(logs: &[DailyLog], today_date: &str) -> usize {
     streak
 }
 
+/// Daily spending bar point for the N-day chart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DailySpendPoint {
+    pub date: String,
+    pub short_label: String,
+    pub expense_paise: i64,
+}
+
+/// Daily routine activity point for the N-day habit consistency heatmap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HabitDayPoint {
+    pub date: String,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Returns chronological daily expense totals for the last `days` ending on `today_date`.
+pub fn compute_recent_daily_spend(
+    expenses: &[Expense],
+    today_date: &str,
+    days: usize,
+) -> Vec<DailySpendPoint> {
+    let count = days.max(1);
+    let mut out = Vec::with_capacity(count);
+    for offset in (0..count).rev() {
+        let Some(date) = add_days_iso(today_date, -(offset as i64)) else {
+            continue;
+        };
+        let expense_paise: i64 = expenses
+            .iter()
+            .filter(|e| e.kind == TransactionKind::Expense && e.date == date)
+            .map(|e| e.amount_paise)
+            .sum();
+        let short_label = if date.len() >= 10 {
+            date[8..10].to_string()
+        } else {
+            date.clone()
+        };
+        out.push(DailySpendPoint {
+            date,
+            short_label,
+            expense_paise,
+        });
+    }
+    out
+}
+
+/// Returns chronological routine completion stats for the last `days` ending on `today_date`.
+pub fn compute_habit_heatmap(
+    logs: &[DailyLog],
+    default_total: usize,
+    today_date: &str,
+    days: usize,
+) -> Vec<HabitDayPoint> {
+    let count = days.max(1);
+    let mut out = Vec::with_capacity(count);
+    for offset in (0..count).rev() {
+        let Some(date) = add_days_iso(today_date, -(offset as i64)) else {
+            continue;
+        };
+        let (done, total) = logs
+            .iter()
+            .find(|l| l.date == date)
+            .map(|l| (l.routines.iter().filter(|r| r.done).count(), l.routines.len()))
+            .unwrap_or((0, default_total));
+        out.push(HabitDayPoint { date, done, total });
+    }
+    out
+}
+
 /// Returns pending todos ordered by overdue first, then priority, then due date.
 pub fn sort_todos_for_display(todos: &mut [TodoItem], today_date: &str) {
     todos.sort_by(|a, b| {

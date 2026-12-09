@@ -441,6 +441,15 @@ pub fn SettingsView(state: SovkynState) -> impl IntoView {
                             on:change=on_import_json
                         />
                     </label>
+                    <button
+                        class="btn"
+                        on:click=move |_| {
+                            state.replace_vault(storage::sample_demo_vault());
+                            state.notify("Sample demo data loaded.", false);
+                        }
+                    >
+                        "Load Demo Data"
+                    </button>
                 </div>
             </div>
         </div>

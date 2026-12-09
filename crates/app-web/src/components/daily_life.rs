@@ -1,9 +1,11 @@
 use app_core::{
-    compute_routine_streak, now_ist_iso, today_ist_date, DailyLog, Mood, RoutineEntry,
+    compute_habit_heatmap, compute_routine_streak, now_ist_iso, today_ist_date, DailyLog, Mood,
+    RoutineEntry,
 };
 use leptos::prelude::*;
 
 use crate::app::SovkynState;
+use crate::components::ui::HabitHeatmap;
 
 #[component]
 pub fn DailyLifeView(state: SovkynState) -> impl IntoView {
@@ -67,17 +69,41 @@ pub fn DailyLifeView(state: SovkynState) -> impl IntoView {
                         {move || {
                             let vault = state.vault.get();
                             let streak = compute_routine_streak(&vault.daily_logs, &today_ist_date());
-                            format!("Track what you did today, daily habits & next-day focus · Streak: {streak} day(s)")
+                            format!("Track what you did today, habits & next-day focus · Active streak: {streak} day(s)")
                         }}
                     </p>
                 </div>
-                <div class="field" style="min-width: 180px;">
+                <div class="btn-row">
+                    <button
+                        class="btn btn-sm"
+                        on:click=move |_| selected_date.set(today_ist_date())
+                    >
+                        "Today"
+                    </button>
                     <input
                         type="date"
+                        style="width: auto;"
                         prop:value=move || selected_date.get()
                         on:input=move |ev| selected_date.set(event_target_value(&ev))
                     />
                 </div>
+            </div>
+
+            <div class="card" style="margin-bottom: 16px;">
+                <h2 class="card-title">
+                    <span>"28-Day Habit Consistency"</span>
+                    <span class="badge accent">"Last 4 Weeks"</span>
+                </h2>
+                {move || {
+                    let vault = state.vault.get();
+                    let days = compute_habit_heatmap(
+                        &vault.daily_logs,
+                        vault.settings.routine_templates.len(),
+                        &today_ist_date(),
+                        28,
+                    );
+                    view! { <HabitHeatmap days=days /> }
+                }}
             </div>
 
             <div class="grid-2">
@@ -146,17 +172,22 @@ pub fn DailyLifeView(state: SovkynState) -> impl IntoView {
                     <form on:submit=save_journal>
                         <div class="field" style="margin-bottom: 12px;">
                             <label>"Mood / Energy"</label>
-                            <select
-                                prop:value=move || mood_draft.get().as_str().to_string()
-                                on:change=move |ev| {
-                                    mood_draft.set(Mood::from_str_lossy(&event_target_value(&ev)));
-                                }
-                            >
+                            <div class="pill-group">
                                 {Mood::ALL
                                     .into_iter()
-                                    .map(|m| view! { <option value=m.as_str()>{m.label()}</option> })
+                                    .map(|m| {
+                                        view! {
+                                            <button
+                                                type="button"
+                                                class=move || if mood_draft.get() == m { "pill active" } else { "pill" }
+                                                on:click=move |_| mood_draft.set(m)
+                                            >
+                                                {m.label()}
+                                            </button>
+                                        }
+                                    })
                                     .collect_view()}
-                            </select>
+                            </div>
                         </div>
 
                         <div class="field" style="margin-bottom: 12px;">
