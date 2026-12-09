@@ -1,0 +1,220 @@
+name: Build & Publish Sovkyn Releases
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  resolve-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.set-tag.outputs.tag }}
+    steps:
+      - name: Determine release tag
+        id: set-tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-web:
+    needs: resolve-tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+
+      - name: Install Rust & wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Trunk
+        uses: jetli/trunk-action@v0.4.0
+
+      - name: Run app-core unit tests
+        run: cargo test -p app-core
+
+      - name: Build & package WebAssembly bundle
+        env:
+          SOVKYN_FIREBASE_API_KEY: ${{ secrets.SOVKYN_FIREBASE_API_KEY }}
+          SOVKYN_FIREBASE_PROJECT_ID: ${{ secrets.SOVKYN_FIREBASE_PROJECT_ID }}
+        run: |
+          trunk build --release --config crates/app-web/Trunk.toml --public-url ./
+          mkdir -p release-assets
+          (cd crates/app-web/dist && zip -r "../../../release-assets/sovkyn-web-${{ needs.resolve-tag.outputs.tag }}.zip" .)
+
+      - name: Upload Web release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-web
+          path: release-assets/*.zip
+
+  build-desktop-and-ios-source:
+    needs: resolve-tag
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install Rust & targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
+
+      - name: Install Trunk
+        uses: jetli/trunk-action@v0.4.0
+
+      - name: Install Tauri CLI v2
+        run: cargo install tauri-cli --version "^2.0.0" --locked
+
+      - name: Build Tauri Desktop bundle
+        shell: bash
+        env:
+          SOVKYN_FIREBASE_API_KEY: ${{ secrets.SOVKYN_FIREBASE_API_KEY }}
+          SOVKYN_FIREBASE_PROJECT_ID: ${{ secrets.SOVKYN_FIREBASE_PROJECT_ID }}
+        run: |
+          cd src-tauri
+          cargo tauri build
+
+      - name: Generate iOS Xcode project source (macOS)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          rustup target add aarch64-apple-ios x86_64-apple-ios aarch64-apple-ios-sim
+          cd src-tauri
+          cargo tauri ios init --ci
+          mkdir -p ../release-assets
+          tar -czf "../release-assets/sovkyn-ios-xcode-source-${{ needs.resolve-tag.outputs.tag }}.tar.gz" gen/apple
+
+      - name: Collect desktop installers
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find src-tauri/target/release/bundle -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.deb" -o -name "*.AppImage" -o -name "*.dmg" \) -exec cp {} release-assets/ \;
+
+      - name: Upload Desktop & iOS source artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: release-assets/*
+
+  build-android:
+    needs: resolve-tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK & build tools
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Rust & Android/WASM targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: |
+            wasm32-unknown-unknown
+            aarch64-linux-android
+            armv7-linux-androideabi
+            i686-linux-android
+            x86_64-linux-android
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
+
+      - name: Install Trunk
+        uses: jetli/trunk-action@v0.4.0
+
+      - name: Install Tauri CLI v2
+        run: cargo install tauri-cli --version "^2.0.0" --locked
+
+      - name: Build Android APK & Play Store AAB
+        env:
+          SOVKYN_FIREBASE_API_KEY: ${{ secrets.SOVKYN_FIREBASE_API_KEY }}
+          SOVKYN_FIREBASE_PROJECT_ID: ${{ secrets.SOVKYN_FIREBASE_PROJECT_ID }}
+        run: |
+          cd src-tauri
+          cargo tauri android init --ci
+          cargo tauri android build
+          mkdir -p ../release-assets
+          find gen/android/app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \) -exec cp {} ../release-assets/ \;
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-assets/*
+
+  publish-release:
+    needs: [resolve-tag, build-web, build-desktop-and-ios-source, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-tag.outputs.tag }}
+          name: Sovkyn ${{ needs.resolve-tag.outputs.tag }}
+          generate_release_notes: true
+          files: artifacts/*

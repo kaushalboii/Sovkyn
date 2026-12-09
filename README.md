@@ -60,6 +60,16 @@ Output is generated in `crates/app-web/dist/`.
 
 ---
 
+## GitHub Releases (Web, Desktop, Android & iOS Source)
+Push a version tag to automatically build and publish release assets (Web WASM zip, Windows/Linux/macOS installers, Android `.apk`/`.aab`, and the generated iOS Xcode project archive):
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+Releases appear at `https://github.com/kaushalboii/Sovkyn/releases`.
+
+---
+
 ## Mobile Builds (Android Play Store & iOS via Tauri v2)
 
 ### Android (`.aab` for Google Play Store)

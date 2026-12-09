@@ -4,9 +4,15 @@
   "version": "0.1.0",
   "identifier": "com.sovkyn.app",
   "build": {
-    "beforeDevCommand": "trunk serve --config crates/app-web/Trunk.toml",
+    "beforeDevCommand": {
+      "cwd": "..",
+      "script": "trunk serve --config crates/app-web/Trunk.toml"
+    },
     "devUrl": "http://localhost:8080",
-    "beforeBuildCommand": "trunk build --release --config crates/app-web/Trunk.toml",
+    "beforeBuildCommand": {
+      "cwd": "..",
+      "script": "trunk build --release --config crates/app-web/Trunk.toml"
+    },
     "frontendDist": "../crates/app-web/dist"
   },
   "app": {
