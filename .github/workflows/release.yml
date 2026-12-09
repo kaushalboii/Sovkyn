@@ -133,16 +133,19 @@ jobs:
             cargo tauri build
           fi
 
-      - name: Generate iOS Xcode project source (macOS)
+      - name: Generate iOS Xcode project source & archive macOS app
         if: matrix.os == 'macos-latest'
         shell: bash
+        env:
+          APPLE_DEVELOPMENT_TEAM: "0000000000"
         run: |
+          brew install xcodegen
           rustup target add aarch64-apple-ios x86_64-apple-ios aarch64-apple-ios-sim
+          mkdir -p release-assets
+          tar -czf "release-assets/sovkyn-macos-app-${{ needs.resolve-tag.outputs.tag }}.tar.gz" -C src-tauri/target/release/bundle/macos Sovkyn.app
           cd src-tauri
           cargo tauri ios init --ci
-          mkdir -p ../release-assets
           tar -czf "../release-assets/sovkyn-ios-xcode-source-${{ needs.resolve-tag.outputs.tag }}.tar.gz" gen/apple
-          tar -czf "../release-assets/sovkyn-macos-app-${{ needs.resolve-tag.outputs.tag }}.tar.gz" -C target/release/bundle/macos Sovkyn.app
 
       - name: Collect desktop installers
         shell: bash
