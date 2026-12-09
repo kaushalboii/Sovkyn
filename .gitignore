@@ -1,0 +1,32 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Trunk / WASM build output
+/dist/
+/crates/app-web/dist/
+
+# Tauri generated artifacts (keep iOS source in Git as requested, ignore heavy build caches)
+/src-tauri/target/
+/src-tauri/gen/android/app/build/
+/src-tauri/gen/android/.gradle/
+/src-tauri/gen/android/local.properties
+*.keystore
+*.jks
+*.aab
+*.apk
+
+# Environment / Secrets (never commit real API keys or service accounts)
+.env
+.env.local
+.env.*.local
+*firebase-adminsdk*.json
+google-services.json
+GoogleService-Info.plist
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

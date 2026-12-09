@@ -1,0 +1,32 @@
+[package]
+name = "app-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sovkyn pure-Rust Leptos WASM frontend for GitHub Pages and Tauri mobile/desktop."
+
+[dependencies]
+app-core = { path = "../app-core" }
+leptos = { version = "0.7", features = ["csr"] }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+  "Blob",
+  "BlobPropertyBag",
+  "Document",
+  "Event",
+  "File",
+  "FileList",
+  "FileReader",
+  "HtmlAnchorElement",
+  "HtmlInputElement",
+  "ProgressEvent",
+  "Storage",
+  "Url",
+  "Window",
+  "console",
+] }
